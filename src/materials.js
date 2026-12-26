@@ -17,6 +17,8 @@ export function fbm(base, oct, seed) {
   return (u, v) => { let s = 0, a = 0.5, n = 0; for (let i = 0; i < oct; i++) { s += a * ls[i](u * (base << i), v * (base << i)); n += a; a *= 0.5; } return s / n; };
 }
 
+/* Phones: half-size textures, and source images are dropped once they are on the graphics card. */
+export const budget = { small: false };
 const texOpts = (t, srgb) => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
@@ -24,6 +26,7 @@ const texOpts = (t, srgb) => {
 
 /** Builds albedo, normal and roughness maps from one per-pixel function: fn(u, v, out[r,g,b,height,rough]). */
 export function pbr(size, bump, fn) {
+  if (budget.small) { size /= 2; bump /= 2; }
   const n = size * size, col = new Uint8Array(n * 4), nor = new Uint8Array(n * 4), rou = new Uint8Array(n * 4), H = new Float32Array(n), o = [0, 0, 0, 0, 0];
   for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
     fn(x / size, y / size, o);
@@ -41,9 +44,9 @@ export function pbr(size, bump, fn) {
   return { map: t(col, true), normalMap: t(nor), roughnessMap: t(rou) };
 }
 export function canvasTex(w, h, draw, repeat = false) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const c = document.createElement('canvas'); const q = budget.small ? 0.5 : 1; c.width = w * q; c.height = h * q;
+  const x = c.getContext('2d'); if (!x) throw new Error('out of memory for signs'); x.scale(q, q); draw(x, w, h);
+  const t = new THREE.CanvasTexture(c); if (q < 1) t.onUpdate = () => { c.width = c.height = 1; }; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }

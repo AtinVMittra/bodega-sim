@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import '@fontsource/anton/latin-400.css'; import '@fontsource/bangers/latin-400.css'; import '@fontsource/pacifico/latin-400.css'; import '@fontsource/archivo-black/latin-400.css'; import '@fontsource/permanent-marker/latin-400.css';
 import { Batch, lerp } from './util.js';
-import { buildMaterials, zones, wetness, ambient } from './materials.js';
+import { buildMaterials, zones, wetness, ambient, budget } from './materials.js';
 import { Stock } from './products.js';
 import { buildStore, ROOM } from './store.js';
 import { buildStreet } from './street.js';
@@ -24,12 +24,16 @@ async function boot() {
   const canvas = $('view');
   // no graphics acceleration means every pixel is drawn by the processor: say so, and start with everything light
   const cpu = (() => { const g = document.createElement('canvas').getContext('webgl2'); if (!g) throw new Error('WebGL 2 is not available. Turn on graphics acceleration in the browser settings, or try another browser.'); const i = g.getExtension('WEBGL_debug_renderer_info'), n = String(i ? g.getParameter(i.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|basic render|software/i.test(n); })();
-  const low = cpu || matchMedia('(pointer:coarse)').matches || new URLSearchParams(location.search).has('lite');
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.className = ''; $('go').disabled = true; $('status').textContent = 'The graphics card ran out of memory. Close other tabs and reload to try again.'; });
+  const Q = new URLSearchParams(location.search), touch = matchMedia('(pointer:coarse)').matches, low = cpu || touch || Q.has('lite');
+  // Every device opens in the light version. The realistic one is prepared behind it and swapped in only when it is ready.
+  const mark = (v) => { try { v === undefined ? 0 : localStorage.setItem('bodega', v); return localStorage.getItem('bodega'); } catch { return null; } };
+  const crashed = mark() === 'upgrading', wantFull = Q.has('full') || !(cpu || touch || crashed || Q.has('light')); let full = false; if (crashed) mark('light');
+  budget.small = touch || Q.has('small');
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.className = ''; $('go').disabled = true; $('status').textContent = 'The graphics card stopped responding. Reload the page to open the light version.'; mark('upgrading'); });
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = true;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, 0.06, 600), post = new Post(renderer, low ? 2 : 4); scene.fog = new THREE.FogExp2(0, 0.01);
-  await Promise.all(['Anton', 'Bangers', 'Pacifico', 'Archivo Black', 'Permanent Marker'].map((f) => document.fonts.load(`40px "${f}"`).catch(() => 0)));
+  await Promise.all(['Anton', 'Bangers', 'Pacifico', 'Archivo Black', 'Permanent Marker'].map((f) => Promise.race([document.fonts.load(`40px "${f}"`).catch(() => 0), new Promise((r) => setTimeout(r, 2500))])));
 
   const cache = {}, w = { scene, colliders: [], interact: [], night: [], nightU: { value: 0 }, batch: new Batch(), stock: new Stock(), audio: new Audio(), cached: (k, f) => (cache[k] ??= f()), petT: 0 };
   let tt; w.toast = (t) => { $('toast').textContent = t; $('toast').className = 'on'; clearTimeout(tt); tt = setTimeout(() => ($('toast').className = ''), 2600); };
@@ -67,15 +71,17 @@ async function boot() {
     sun.color.set(t.sunC); sun.intensity = t.sunI; sun.position.copy(S.sun.value).multiplyScalar(70).add(sun.target.position.set(2, 0, 3)); sun.target.updateMatrixWorld();
     scene.fog.color.copy(lin(t.fog, t.sky)); scene.fog.density = t.fogD; wetness.value = t.wet; w.nightU.value = t.night; w.skyM.color.copy(lin(t.fog, t.sky * 1.15)); w.night.forEach((f) => f(t.night)); lampL.forEach((l) => (l.intensity = t.night * 260)); shadows();
   };
-  const Q = new URLSearchParams(location.search), passes = +(Q.get('passes') ?? (low ? 1 : 2));
+  const passes = +(Q.get('passes') ?? (low ? 1 : 2));
   applyTime(TIMES[Q.get('time')] ? Q.get('time') : 'dusk');
   renderer.shadowMap.autoUpdate = false; shadows();
   scene.updateMatrixWorld(true);
-  { const blank = pm.fromScene(new THREE.Scene(), 0, 0.1, 10, { size: 64 }).texture; for (const z of [zi, zo]) for (const m of z.mats) m.envMap = blank; }
-  await progress('Mixing paint', 0.5); { // compile in the background, off the main thread where the browser allows it
-    let done = false; renderer.setRenderTarget(post.main); const all = Promise.race([renderer.compileAsync(scene, cam), new Promise((r) => setTimeout(r, 45000))]).then(() => (done = true)), t0 = performance.now();
-    while (!done) { await progress('Mixing paint', 0.5 + 0.35 * (1 - Math.exp(-(performance.now() - t0) / 9000))); await new Promise((r) => setTimeout(r, 80)); } await all; renderer.setRenderTarget(null); }
-  await progress('Switching on the lights', 0.88); capture(zo, 256); await progress('Polishing the glass', 0.94); capture(zi, 256); if (!cpu) { await tick(); capture(zi, 256); }
+  // light version: simple shading, one shadow, no reflections or film effects
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x6b625c, 1); scene.add(hemi); const twins = new Map(), swaps = [];
+  const twin = (m) => { if (!m.isMeshStandardMaterial) return m; let l = twins.get(m); if (!l) { l = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, transparent: m.transparent, opacity: m.blending === THREE.AdditiveBlending ? 0.04 : m.opacity, alphaTest: m.alphaTest, side: m.side, vertexColors: m.vertexColors, depthWrite: m.depthWrite, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits }); if (m.metalness > 0.5) l.color = m.color.clone().multiplyScalar(0.7); if (m.blending === THREE.AdditiveBlending) l.color = new THREE.Color(0x9fb4c0); twins.set(m, l); } return l; };
+  scene.traverse((o) => { if (o.isMesh) swaps.push([o, o.material, Array.isArray(o.material) ? o.material.map(twin) : twin(o.material)]); });
+  const setFull = (on) => { for (const [o, f, l] of swaps) o.material = on ? f : l; for (const l of casters) if (l !== sun) l.castShadow = on; hemi.visible = !on; grid.visible = on; renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; };
+  const draw = () => { if (full) return post.render(scene, cam, time); const t = TIMES[tod]; hemi.color.copy(new THREE.Color(t.hor)).lerp(new THREE.Color(0xffffff), 0.5); hemi.groundColor.set(player.inside() ? 0xc9b7a4 : 0x6b625c); hemi.intensity = lerp(1.1 * t.sky, 1.35, player.inside() ? 1 : 0); renderer.setRenderTarget(null); renderer.toneMappingExposure = ex * 0.95; renderer.render(scene, cam); };
+  setFull(false); await progress('Switching on the lights', 0.8);
   // wait for the GPU between batches; otherwise the bake queues thousands of draws and memory balloons
   const px = new Uint8Array(4), gl = renderer.getContext(), sync = () => { renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
   const bakeSome = (b, n) => {
@@ -85,20 +91,35 @@ async function boot() {
   };
   // Bounced light bakes a few milliseconds per frame while you walk around, then fades in. Devices too slow for it keep the simple ambient light.
   const bakeFrame = () => { const t0 = performance.now(); let n = 0; do { n++; if (bakeSome(bake, 1)) { bake = null; ready = true; capture(zi, low ? 256 : 512); return; } } while (performance.now() - t0 < 7); if (!Q.has('bake') && (performance.now() - t0) / n > 45 && ++slow > 12) bake = null; };
-  if (passes) bake = { i: 0, p: 0 };
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const upgrade = async () => {
+    mark('upgrading'); const blank = pm.fromScene(new THREE.Scene(), 0, 0.1, 10, { size: 64 }).texture; for (const z of [zi, zo]) for (const m of z.mats) m.envMap = blank;
+    // start compiling a few materials at a time, handing the scene back to the light version in between
+    const seen = new Set(), todo = []; for (const [o, f] of swaps) for (const m of [f].flat()) if (!seen.has(m)) { seen.add(m); if (!todo.some((x) => x[0] === o)) todo.push([o, f]); }
+    const waits = []; for (let i = 0; i < todo.length; ) {
+      setFull(true); renderer.setRenderTarget(post.main); const t0 = performance.now();
+      do waits.push(renderer.compileAsync(todo[i++][0], cam, scene)); while (i < todo.length && performance.now() - t0 < 6);
+      renderer.setRenderTarget(null); setFull(false); await nap(16);
+    }
+    const ok = await Promise.race([Promise.all(waits).then(() => true), nap(120000)]); if (!ok || gl.isContextLost()) return;
+    setFull(true); full = true; post.size(canvas.width, canvas.height); shadows(); capture(zo, 256); capture(zi, 256); capture(zi, 256); w.full = true;
+    if (passes) bake = { i: 0, p: 0 }; await nap(6000); if (!gl.isContextLost()) mark('ok');
+  };
 
+  const best = () => { $('bg').hidden = true; w.toast('Preparing better graphics'); upgrade().then(() => w.toast(full ? 'Best graphics on' : 'Staying on the light version')).catch((e) => { console.error(e); setFull(false); full = false; }); };
+  $('bg').hidden = wantFull || cpu; $('bg').onclick = best;
   // interface
   const player = (w.player = new Player(w, canvas)); let focus = null, hud = true;
-  const cycle = () => { const n = Object.keys(TIMES), k = n[(n.indexOf(tod) + 1) % n.length]; applyTime(k); w.toast(TIMES[k].label); capture(zo, low ? 256 : 512); capture(zi, low ? 256 : 512); if (ready) bake = { i: 0, p: 0 }; };
+  const cycle = () => { const n = Object.keys(TIMES), k = n[(n.indexOf(tod) + 1) % n.length]; applyTime(k); w.toast(TIMES[k].label); if (full) { capture(zo, low ? 256 : 512); capture(zi, low ? 256 : 512); } if (ready) bake = { i: 0, p: 0 }; };
   w.key = (c) => { if (c === 'KeyE') focus?.use(w); else if (c === 'KeyT') cycle(); else if (c === 'KeyM') w.toast(w.audio.mute() ? 'Sound on' : 'Sound off'); else if (c === 'KeyH') { hud = !hud; document.body.classList.toggle('clean', !hud); } };
   $('bt').onclick = cycle; $('bm').onclick = () => w.key('KeyM'); $('bu').onclick = () => w.key('KeyE');
   w.stick = (x, y, m) => { const s = $('stick'); if (x === undefined) { s.style.display = 'none'; return; } s.style.cssText = `display:block;left:${x - 55}px;top:${y - 55}px`; s.firstElementChild.style.transform = `translate(${m.x * 32}px,${m.y * 32}px)`; };
   const enter = () => { player.active = true; document.body.className = 'play'; w.audio.start(); player.lock(); };
-  $('go').onclick = enter; if (cpu) $('warn').hidden = false; $('go').disabled = false; $('go').textContent = 'Walk in'; document.body.className = 'ready';
+  $('go').onclick = enter; if (cpu) $('warn').hidden = false; 
   document.addEventListener('pointerlockchange', () => { $('hint').classList.toggle('on', player.active && !document.pointerLockElement && matchMedia('(pointer:fine)').matches); });
 
   // resolution follows the frame rate so weaker GPUs stay smooth
-  let scale = Math.min(devicePixelRatio, cpu ? 0.5 : low ? 1.1 : 1.5), acc = 0, fr = 0; const fit = () => { renderer.setPixelRatio(1); const W = Math.max(2, Math.round(innerWidth * scale)), H = Math.max(2, Math.round(innerHeight * scale)); renderer.setSize(W, H, false); post.size(W, H); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 78 : 64; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize', fit);
+  let scale = Math.min(devicePixelRatio, cpu ? 0.5 : low ? 1.1 : 1.5), acc = 0, fr = 0; const fit = () => { renderer.setPixelRatio(1); const W = Math.max(2, Math.round(innerWidth * scale)), H = Math.max(2, Math.round(innerHeight * scale)); renderer.setSize(W, H, false); if (full) post.size(W, H); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 78 : 64; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize', fit);
   const fwd = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); let ex = null, time = 0, shadowDirty = false;
   const step = (dt) => {
     time += dt; player.update(dt, cam); const ins = player.inside();
@@ -114,15 +135,17 @@ async function boot() {
     if (shadowDirty) { for (const l of casters) if (l.isSpotLight && l.position.z > -4 && l.position.z < 0) l.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     if (ready && fade < 1) { fade = Math.min(1, fade + dt / 1.5); ambient.value = 1 - fade; grid.intensity = LIT * fade; }
   };
-  w.step = step; w.bakeStep = () => { if (bake) bakeFrame(); return !!bake; }; w.shot = () => post.render(scene, cam, time); w.renderer = renderer; w.applyTime = applyTime; if (Q.has('debug')) { window.W = w; w.cam = cam; w.post = post; w.setScale = (s) => { scale = s; fit(); }; }
+  w.step = step; w.bakeStep = () => { if (bake) bakeFrame(); return !!bake; }; w.shot = draw; w.renderer = renderer; w.applyTime = applyTime; if (Q.has('debug')) { window.W = w; w.cam = cam; w.post = post; w.setScale = (s) => { scale = s; fit(); }; }
   const clock = new THREE.Timer(); let last = 0;
   if (cpu) post.ao = false; let rest = 0;
   const loop = (now) => {
-    requestAnimationFrame(loop); if (w.hold || now < rest) return; clock.update(now); const raw = clock.getDelta(), t0 = performance.now(); step(Math.min(raw, 0.05)); if (bake) bakeFrame(); post.render(scene, cam, time);
+    requestAnimationFrame(loop); if (w.hold || now < rest) return; clock.update(now); const raw = clock.getDelta(), t0 = performance.now(); step(Math.min(raw, 0.05)); if (bake) bakeFrame(); draw();
     if (!player.active) { sync(); rest = performance.now() + Math.min(2500, (performance.now() - t0 > 40 ? 5 : 0) * (performance.now() - t0)); acc = fr = 0; return; } // leave the start screen responsive
     if (bake || document.visibilityState !== 'visible') return; acc += raw; fr++;
     if (fr >= 45 || (acc > 1.5 && fr > 2)) { const ms = acc / fr * 1000; acc = fr = 0; if (ms > 25 && now - last > 1000) { last = now; if (scale > 0.4) { scale = Math.max(0.4, scale * Math.max(0.6, Math.sqrt(18 / ms))); fit(); } else post.ao = false; } }
   };
-  if (!w.hold) requestAnimationFrame(loop);
+  await progress('Opening up', 0.92); step(0); draw(); sync(); // the first picture is on screen before anyone can walk in
+  $('go').disabled = false; $('go').textContent = 'Walk in'; document.body.className = 'ready';
+  requestAnimationFrame(loop); if (wantFull) setTimeout(() => upgrade().catch((e) => { console.error(e); setFull(false); full = false; }), 600);
 }
 boot().catch((e) => { console.error(e); $('status').textContent = 'This browser could not start the 3D view: ' + e.message; });

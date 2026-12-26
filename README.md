@@ -35,3 +35,7 @@ npm run build    # dist/index.html, one self-contained file
 Everything is generated in code: there are no model or image files, and all brands are invented.
 
 `?time=day|dusk|night` picks the starting light, `?lite` uses smaller buffers, and `?passes=0` skips baking bounced light.
+
+## Startup
+
+Every device opens in a light version (simple shading, one shadow). On computers with a graphics card the realistic version is compiled behind it and swapped in when ready; phones get a "Best graphics" button instead. If an upgrade crashed the page last time, the next visit stays light. `?light` forces the light version, `?full` forces the upgrade.

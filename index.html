@@ -29,10 +29,16 @@ h1{margin:0;padding:10px 22px 14px;font-size:clamp(38px,8vw,84px);line-height:1;
 <body>
 <canvas id="view" aria-label="First-person view of a Brooklyn bodega"></canvas>
 <div id="dot" class="hud"></div><div id="prompt" class="hud"><b>E</b><span id="ptext"></span></div>
-<div id="btns" class="hud"><button id="bt">Time of day</button><button id="bm">Sound</button></div><button id="bu" class="hud">Use</button>
+<div id="btns" class="hud"><button id="bg" hidden>Best graphics</button><button id="bt">Time of day</button><button id="bm">Sound</button></div><button id="bu" class="hud">Use</button>
 <div id="hint" class="hud">Drag to look around, or click to capture the mouse</div><div id="toast" class="hud"></div><div id="stick"><i></i></div>
 <div id="start"><h1>Bodega Sim</h1><p>A corner store in Brooklyn, open 24 hours. Go in, look around, try not to wake the cat.</p><div id="load"><div id="bar"></div></div><div id="status">Loading</div><p id="warn" hidden>Your browser is not using your graphics card, so this will be slow. Turn on graphics acceleration in the browser settings, then restart the browser.</p><button id="go" disabled>Loading</button>
 <div class="keys mouse"><span><b>WASD</b> walk</span><span><b>Mouse</b> look</span><span><b>Shift</b> hurry</span><span><b>E</b> use</span><span><b>T</b> time of day</span><span><b>M</b> sound</span><span><b>H</b> hide interface</span></div><div class="keys touch"><span><b>Left side</b> walk</span><span><b>Right side</b> look</span><span><b>Tap</b> use</span></div></div>
+<script>
+// Says what went wrong if the page cannot start, even before the main script runs.
+(function(){var s=document.getElementById('status'),done=function(){return document.body.className};
+addEventListener('error',function(e){if(!done())s.textContent='Could not start: '+(e.message||'unknown error')});
+addEventListener('unhandledrejection',function(e){if(!done())s.textContent='Could not start: '+(e.reason&&e.reason.message||e.reason)})})();
+</script>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>
