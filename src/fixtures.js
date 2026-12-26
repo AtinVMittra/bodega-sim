@@ -168,7 +168,7 @@ export function deli(k, { length = 2 }) {
 }
 
 /* ---------- flat-top, hood and prep along the wall behind the deli ---------- */
-export function grill(k, { length = 2.4 }) {
+export function grill(k, { length = 2.4, hood = true }) {
   const M = k.world.M, D = 0.62; k.collide(length, D);
   k.box(M.steel, length, 0.86, D, 0, 0.45, 0).box(M.steel, length, 0.03, D + 0.02, 0, 0.9, 0);
   for (let i = 0; i < 3; i++) k.box(M.black, length / 3 - 0.03, 0.012, 0.005, (i - 1) * length / 3, 0.72, D / 2 + 0.002).box(M.alu, 0.18, 0.02, 0.03, (i - 1) * length / 3, 0.6, D / 2 + 0.015);
@@ -180,16 +180,18 @@ export function grill(k, { length = 2.4 }) {
   for (let i = 0; i < 2; i++) k.add(new THREE.SphereGeometry(0.052, 18, 10), bun, gx + 0.32, 1.086, -0.06 + i * 0.13, 0, 0, 0, [1, 0.55, 1]);
   k.box(M.steel, 0.09, 0.003, 0.12, gx + 0.3, 1.09, 0.2, 0, 0.5).box(M.black, 0.025, 0.018, 0.13, gx + 0.36, 1.1, 0.31, 0, 0.5);
   // hood, filters, and warm lamp
+  if (hood) {
   k.box(M.steel, 1.25, 0.34, 0.7, gx, 2.12, 0.04).box(M.steel, 0.4, 0.75, 0.35, gx, 2.62, -0.1);
   for (let i = 0; i < 3; i++) k.box(M.black, 0.34, 0.01, 0.4, gx - 0.38 + i * 0.38, 1.948, 0.04);
   k.box(M.tube, 0.7, 0.012, 0.05, gx, 1.945, 0.3);
+  }
   // prep side: slicer, sauces, toaster
   const s = k.at(length / 4 + 0.05, 0.915, 0); s.box(M.steel, 0.42, 0.09, 0.34, 0, 0.045, 0).cyl(M.steel, 0.15, 0.012, 0, 0.22, 0.02, 0, 0, Math.PI / 2, 0.15, 40).box(M.steel, 0.12, 0.2, 0.24, -0.1, 0.18, -0.02).box(M.steel, 0.02, 0.24, 0.26, 0.09, 0.2, 0, 0, 0, -0.25).cyl(M.black, 0.018, 0.09, 0.17, 0.3, 0.06);
   for (const [i, c] of ['red', 'orange', 'white', 'black', 'green'].entries()) k.add(lathe([[0.024, 0], [0.026, 0.01], [0.026, 0.13], [0.012, 0.155], [0.004, 0.19], [0.0001, 0.19]], 16), M[c], length / 2 - 0.3 + i * 0.056, 0.915, -0.18);
 }
 
 /* ---------- self-serve coffee ---------- */
-export function coffee(k) {
+export function coffee(k, { menu = true } = {}) {
   const M = k.world.M, L = 1.7; k.collide(L, 0.62);
   k.box(M.wood, L, 0.86, 0.58, 0, 0.43, 0).box(M.laminate, L, 0.04, 0.62, 0, 0.89, 0).box(M.black, 0.02, 0.8, 0.005, 0, 0.44, 0.293);
   for (let i = 0; i < 3; i++) {
@@ -205,7 +207,7 @@ export function coffee(k) {
   k.add(cg, cup, 0.12, 0.93, 0.12).cyl(lid, 0.042, 0.012, 0.12, 1.03, 0.12);
   for (let i = 0; i < 14; i++) k.cyl(lid, 0.042, 0.004, 0.62, 0.915 + i * 0.007, -0.12);
   for (let i = 0; i < 4; i++) { k.box(M.black, 0.09, 0.09, 0.12, 0.36 + i * 0.1, 0.955, 0.13); for (let q = 0; q < 6; q++) k.box([M.white, M.white, M.cream, M.orange][i], 0.06, 0.004, 0.05, 0.36 + i * 0.1, 0.985 + q * 0.005, 0.13, 0.3, q * 0.4); }
-  k.plane(MENU('coffee', 'HOT COFFEE', [['Small 8 oz', '1.25'], ['Regular 12 oz', '1.75'], ['Large 16 oz', '2.25'], ['Hot Chocolate', '2.00'], ['Tea, any kind', '1.50']]), 0.9, 0.62, 0, 1.85, -0.27);
+  if (menu) k.plane(MENU('coffee', 'HOT COFFEE', [['Small 8 oz', '1.25'], ['Regular 12 oz', '1.75'], ['Large 16 oz', '2.25'], ['Hot Chocolate', '2.00'], ['Tea, any kind', '1.50']]), 0.9, 0.62, 0, 1.85, -0.27);
   k.plane(paper(['COFFEE REGULAR', '= MILK + 2 SUGARS']), 0.3, 0.17, 0.62, 1.42, -0.27, 0, 0, 0.04);
 }
 

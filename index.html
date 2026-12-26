@@ -3,42 +3,35 @@
 <head>
 <meta charset="utf-8">
 <title>Bodega Sim</title>
-<meta name="claude:search" content="A walkable 3D corner bodega in Brooklyn, New York. Walk in from a rainy street, browse stocked aisles, open cooler doors and pet the bodega cat. First-person view with realistic lighting and a day, dusk and night switch. A walking simulator and the world for a store-building tycoon game.">
+<meta name="claude:search" content="A tycoon game where you design your own Brooklyn bodega. Buy and place coolers, shelves, a deli and a cat on an isometric shop floor, set prices, open for the day, and watch customers shop, line up, comment or walk out. Spend the profit on a bigger store. In the spirit of theme-park builders, with realistic pre-rendered fixtures.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<style>
-*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#0b0a0c;color:#fff3cf;font:16px/1.4 "Archivo Black",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
-#view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:grab}
-#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,5vw);background:#0b0a0c}
-.ready #start{background:linear-gradient(0deg,#0b0a0cee 0,#0b0a0c99 38%,#0b0a0c00 72%)}.play #start{display:none}
-h1{margin:0;padding:10px 22px 14px;font-size:clamp(38px,8vw,84px);line-height:1;font-weight:400;color:#a80f16;background:#e0a006;border-bottom:12px solid #a80f16}
-#start p{margin:0;max-width:34em;font-family:system-ui,sans-serif;font-size:16px}
-#warn{background:#0b0a0ccc;color:#ffcf3a;padding:8px 12px}#load{width:min(420px,80vw);height:6px;background:#fff2;overflow:hidden}#bar{height:100%;width:0;background:#e0a006}.ready #load,.ready #status{display:none}
-#go{font:inherit;font-size:20px;min-height:52px;padding:0 30px;border:0;background:#a80f16;color:#fff3cf;cursor:pointer}#go:disabled{display:none}#go:hover{background:#c8141c}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.keys{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:system-ui,sans-serif;font-size:14px;color:#fff3cfcc}@media(pointer:coarse){.mouse{display:none!important}}@media(pointer:fine){.touch{display:none!important}}.keys b{color:#ffcf3a}
-.hud{display:none}.play .hud{display:block}.clean .hud{display:none!important}
-#dot{position:fixed;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fffb;box-shadow:0 0 3px #000}
-#prompt{position:fixed;left:50%;top:58%;transform:translateX(-50%);opacity:0;transition:opacity .15s;background:#0b0a0ccc;padding:8px 14px;font-size:15px;white-space:nowrap;pointer-events:none}#prompt.on{opacity:1}#prompt b{color:#ffcf3a;font-weight:400;margin-right:8px}
-#toast{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);opacity:0;transition:opacity .3s;background:#e0a006;color:#3a0508;padding:8px 16px;font-size:15px;max-width:90vw;pointer-events:none}#toast.on{opacity:1}
-#btns{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));gap:8px}.play #btns{display:flex}#btns button,#bu{font:inherit;font-size:13px;min-height:44px;padding:0 14px;border:0;background:#0b0a0c99;color:#fff3cf;cursor:pointer}
-#bu{position:fixed;right:max(22px,env(safe-area-inset-right));bottom:max(40px,env(safe-area-inset-bottom));min-height:64px;min-width:84px;background:#a80f16cc}@media(pointer:fine){#bu{display:none!important}}
-#hint{position:fixed;left:50%;top:18px;transform:translateX(-50%);opacity:0;font-size:13px;background:#0b0a0c99;padding:8px 12px;pointer-events:none}#hint.on{opacity:1}
-#stick{position:fixed;display:none;width:110px;height:110px;border-radius:50%;background:#fff1;border:2px solid #fff5;pointer-events:none}#stick i{position:absolute;left:32px;top:32px;width:42px;height:42px;border-radius:50%;background:#fff8}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="stylesheet" href="./src/game/style.css">
 </head>
-<body>
-<canvas id="view" aria-label="First-person view of a Brooklyn bodega"></canvas>
-<div id="dot" class="hud"></div><div id="prompt" class="hud"><b>E</b><span id="ptext"></span></div>
-<div id="btns" class="hud"><button id="bg" hidden>Best graphics</button><button id="bt">Time of day</button><button id="bm">Sound</button></div><button id="bu" class="hud">Use</button>
-<div id="hint" class="hud">Drag to look around, or click to capture the mouse</div><div id="toast" class="hud"></div><div id="stick"><i></i></div>
-<div id="start"><h1>Bodega Sim</h1><p>A corner store in Brooklyn, open 24 hours. Go in, look around, try not to wake the cat.</p><div id="load"><div id="bar"></div></div><div id="status">Loading</div><p id="warn" hidden>Your browser is not using your graphics card, so this will be slow. Turn on graphics acceleration in the browser settings, then restart the browser.</p><button id="go" disabled>Loading</button>
-<div class="keys mouse"><span><b>WASD</b> walk</span><span><b>Mouse</b> look</span><span><b>Shift</b> hurry</span><span><b>E</b> use</span><span><b>T</b> time of day</span><span><b>M</b> sound</span><span><b>H</b> hide interface</span></div><div class="keys touch"><span><b>Left side</b> walk</span><span><b>Right side</b> look</span><span><b>Tap</b> use</span></div></div>
-<script>
-// Says what went wrong if the page cannot start, even before the main script runs.
-(function(){var s=document.getElementById('status'),done=function(){return document.body.className};
-addEventListener('error',function(e){if(!done())s.textContent='Could not start: '+(e.message||'unknown error')});
-addEventListener('unhandledrejection',function(e){if(!done())s.textContent='Could not start: '+(e.reason&&e.reason.message||e.reason)})})();
-</script>
-<script type="module" src="/src/main.js"></script>
+<body class="load">
+<canvas id="c" aria-label="Your bodega, seen from above"></canvas>
+<header>
+  <button id="name" title="Rename your store">Lucky Star</button>
+  <div class="stat"><span id="when">Day 1</span></div>
+  <div class="stat stars" id="stars" role="img" aria-label="Rating"></div>
+  <div class="stat cash" id="cash">$0</div>
+  <button id="snd" class="ico" aria-label="Sound">Sound on</button>
+</header>
+<section id="tool" hidden></section>
+<footer>
+  <div id="build">
+    <div id="row"><nav id="tabs"></nav><button id="open" class="go">Open store</button></div>
+    <div id="cards"></div>
+  </div>
+  <div id="live" hidden>
+    <ol id="feed" aria-live="polite"></ol>
+    <div id="tally"></div>
+    <div id="speed"></div>
+  </div>
+</footer>
+<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="toast" role="status"></div>
+<p id="boot">Stocking the shelves</p>
+<script>addEventListener('error',function(e){if(document.body.className==='load')document.getElementById('boot').textContent='Could not start: '+(e.message||'unknown error')})</script>
+<script type="module" src="/src/game/main.js"></script>
 </body>
 </html>
