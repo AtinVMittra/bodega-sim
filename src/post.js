@@ -7,10 +7,10 @@ const U = (v = null) => ({ value: v });
 
 /** HDR scene → screen-space AO → bloom → lens and film grade. */
 export class Post {
-  constructor(r) {
+  constructor(r, samples = 4) {
     this.r = r; this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.mesh.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.mesh); this.ao = true; this.exposure = 1;
     const hf = { type: THREE.HalfFloatType };
-    this.main = new THREE.WebGLRenderTarget(4, 4, { ...hf, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }); this.aoT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType }); this.comp = new THREE.WebGLRenderTarget(4, 4, hf);
+    this.main = new THREE.WebGLRenderTarget(4, 4, { ...hf, samples, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }); this.aoT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType }); this.comp = new THREE.WebGLRenderTarget(4, 4, hf);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.09, 0.55, 1.2);
     this.aoM = quad(/* glsl */`varying vec2 vUv; uniform highp sampler2D tD; uniform mat4 uP,uI; uniform vec2 uS;
       vec3 P(vec2 u){ vec4 q=uI*vec4(vec3(u,texture2D(tD,u).r)*2.-1.,1.); return q.xyz/q.w; }

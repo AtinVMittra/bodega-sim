@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import '@fontsource/anton/latin-400.css'; import '@fontsource/bangers/latin-400.css'; import '@fontsource/pacifico/latin-400.css'; import '@fontsource/archivo-black/latin-400.css'; import '@fontsource/permanent-marker/latin-400.css';
 import { Batch, lerp } from './util.js';
-import { buildMaterials, zones, wetness } from './materials.js';
+import { buildMaterials, zones, wetness, ambient } from './materials.js';
 import { Stock } from './products.js';
 import { buildStore, ROOM } from './store.js';
 import { buildStreet } from './street.js';
@@ -21,10 +21,14 @@ const TIMES = {
 
 async function boot() {
   await progress('Unlocking the gate', 0.02);
-  const low = matchMedia('(pointer:coarse)').matches || new URLSearchParams(location.search).has('lite'), canvas = $('view');
+  const canvas = $('view');
+  // no graphics acceleration means every pixel is drawn by the processor: say so, and start with everything light
+  const cpu = (() => { const g = document.createElement('canvas').getContext('webgl2'); if (!g) throw new Error('WebGL 2 is not available. Turn on graphics acceleration in the browser settings, or try another browser.'); const i = g.getExtension('WEBGL_debug_renderer_info'), n = String(i ? g.getParameter(i.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|basic render|software/i.test(n); })();
+  const low = cpu || matchMedia('(pointer:coarse)').matches || new URLSearchParams(location.search).has('lite');
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.className = ''; $('go').disabled = true; $('status').textContent = 'The graphics card ran out of memory. Close other tabs and reload to try again.'; });
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = true;
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, 0.06, 600), post = new Post(renderer); scene.fog = new THREE.FogExp2(0, 0.01);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, 0.06, 600), post = new Post(renderer, low ? 2 : 4); scene.fog = new THREE.FogExp2(0, 0.01);
   await Promise.all(['Anton', 'Bangers', 'Pacifico', 'Archivo Black', 'Permanent Marker'].map((f) => document.fonts.load(`40px "${f}"`).catch(() => 0)));
 
   const cache = {}, w = { scene, colliders: [], interact: [], night: [], nightU: { value: 0 }, batch: new Batch(), stock: new Stock(), audio: new Audio(), cached: (k, f) => (cache[k] ??= f()), petT: 0 };
@@ -55,7 +59,7 @@ async function boot() {
   // reflection volumes
   const zi = zones.in, zo = zones.out; zi.min.value.set(ROOM.x0, 0, ROOM.z0); zi.max.value.set(ROOM.x1, 3, 0); zi.pos.value.set(0.45, 1.55, -5.4); zo.min.value.set(-70, -0.15, 0.4); zo.max.value.set(90, 16, 18.6); zo.pos.value.set(1.5, 1.7, 6.2);
   const pm = new THREE.PMREMGenerator(renderer), capture = (z, size) => { const old = z.env, rt = pm.fromScene(scene, 0, 0.1, 600, { size, position: z.pos.value }); z.env = rt; for (const m of z.mats) { const first = !m.envMap; m.envMap = rt.texture; if (first) m.needsUpdate = true; } old?.dispose(); };
-  const grid = new LightProbeGridWebGL(8.02, 3.02, 12.02, 7, 3, 10); grid.position.set(0, 1.5, -6); grid.updateBoundingBox(); grid.intensity = 1.35; const probes = 210; let bake = null, tod = 'dusk';
+  const grid = new LightProbeGridWebGL(8.02, 3.02, 12.02, 7, 3, 10); grid.position.set(0, 1.5, -6); grid.updateBoundingBox(); const LIT = 1.35; grid.intensity = 0; scene.add(grid); grid._ensureTextures?.(); const probes = 210; let bake = null, ready = false, slow = 0, fade = 0, tod = 'dusk';
 
   const applyTime = (name) => {
     tod = name; const t = TIMES[name]; const lin = (c, k = 1) => new THREE.Color(c).multiplyScalar(k);
@@ -63,29 +67,38 @@ async function boot() {
     sun.color.set(t.sunC); sun.intensity = t.sunI; sun.position.copy(S.sun.value).multiplyScalar(70).add(sun.target.position.set(2, 0, 3)); sun.target.updateMatrixWorld();
     scene.fog.color.copy(lin(t.fog, t.sky)); scene.fog.density = t.fogD; wetness.value = t.wet; w.nightU.value = t.night; w.skyM.color.copy(lin(t.fog, t.sky * 1.15)); w.night.forEach((f) => f(t.night)); lampL.forEach((l) => (l.intensity = t.night * 260)); shadows();
   };
-  const Q = new URLSearchParams(location.search), passes = +(Q.get('passes') ?? 2);
+  const Q = new URLSearchParams(location.search), passes = +(Q.get('passes') ?? (low ? 1 : 2));
   applyTime(TIMES[Q.get('time')] ? Q.get('time') : 'dusk');
   renderer.shadowMap.autoUpdate = false; shadows();
-  await progress('Switching on the lights', 0.5); scene.updateMatrixWorld(true); capture(zo, 256); await tick(); capture(zi, 256);
-  scene.add(grid);
+  scene.updateMatrixWorld(true);
+  { const blank = pm.fromScene(new THREE.Scene(), 0, 0.1, 10, { size: 64 }).texture; for (const z of [zi, zo]) for (const m of z.mats) m.envMap = blank; }
+  await progress('Mixing paint', 0.5); { // compile in the background, off the main thread where the browser allows it
+    let done = false; renderer.setRenderTarget(post.main); const all = Promise.race([renderer.compileAsync(scene, cam), new Promise((r) => setTimeout(r, 45000))]).then(() => (done = true)), t0 = performance.now();
+    while (!done) { await progress('Mixing paint', 0.5 + 0.35 * (1 - Math.exp(-(performance.now() - t0) / 9000))); await new Promise((r) => setTimeout(r, 80)); } await all; renderer.setRenderTarget(null); }
+  await progress('Switching on the lights', 0.88); capture(zo, 256); await progress('Polishing the glass', 0.94); capture(zi, 256); if (!cpu) { await tick(); capture(zi, 256); }
   // wait for the GPU between batches; otherwise the bake queues thousands of draws and memory balloons
   const px = new Uint8Array(4), gl = renderer.getContext(), sync = () => { renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
-  const bakeSome = (b, n) => { const c = Math.min(n, probes - b.i); w.stock.simplify(true); outside.forEach((o) => (o.visible = false)); grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 60, start: b.i, count: c, pass: b.p }); b.i += c; w.stock.simplify(false); outside.forEach((o) => (o.visible = true)); sync(); if (b.i >= probes) { b.i = 0; b.p++; } return b.p >= passes; };
-  for (const b = { i: 0, p: 0 }; passes; ) { const t0 = performance.now(); let end = false; while (!end && performance.now() - t0 < 60) end = bakeSome(b, 15); await progress('Bouncing light around the aisles', 0.55 + 0.4 * (b.p * probes + b.i) / (probes * passes)); if (end) break; }
-  await progress('Polishing the glass', 0.96); capture(zi, low ? 256 : 512); await tick(); capture(zo, low ? 256 : 512);
+  const bakeSome = (b, n) => {
+    const c = Math.min(n, probes - b.i), amb = ambient.value, li = grid.intensity; ambient.value = 0; grid.intensity = LIT; w.stock.simplify(true); outside.forEach((o) => (o.visible = false));
+    grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 60, start: b.i, count: c, pass: b.p }); b.i += c;
+    w.stock.simplify(false); outside.forEach((o) => (o.visible = true)); ambient.value = amb; grid.intensity = li; sync(); if (b.i >= probes) { b.i = 0; b.p++; } return b.p >= passes;
+  };
+  // Bounced light bakes a few milliseconds per frame while you walk around, then fades in. Devices too slow for it keep the simple ambient light.
+  const bakeFrame = () => { const t0 = performance.now(); let n = 0; do { n++; if (bakeSome(bake, 1)) { bake = null; ready = true; capture(zi, low ? 256 : 512); return; } } while (performance.now() - t0 < 7); if (!Q.has('bake') && (performance.now() - t0) / n > 45 && ++slow > 12) bake = null; };
+  if (passes) bake = { i: 0, p: 0 };
 
   // interface
   const player = (w.player = new Player(w, canvas)); let focus = null, hud = true;
-  const cycle = () => { const n = Object.keys(TIMES), k = n[(n.indexOf(tod) + 1) % n.length]; applyTime(k); w.toast(TIMES[k].label); capture(zo, low ? 256 : 512); capture(zi, low ? 256 : 512); bake = { i: 0, p: 0 }; };
+  const cycle = () => { const n = Object.keys(TIMES), k = n[(n.indexOf(tod) + 1) % n.length]; applyTime(k); w.toast(TIMES[k].label); capture(zo, low ? 256 : 512); capture(zi, low ? 256 : 512); if (ready) bake = { i: 0, p: 0 }; };
   w.key = (c) => { if (c === 'KeyE') focus?.use(w); else if (c === 'KeyT') cycle(); else if (c === 'KeyM') w.toast(w.audio.mute() ? 'Sound on' : 'Sound off'); else if (c === 'KeyH') { hud = !hud; document.body.classList.toggle('clean', !hud); } };
   $('bt').onclick = cycle; $('bm').onclick = () => w.key('KeyM'); $('bu').onclick = () => w.key('KeyE');
   w.stick = (x, y, m) => { const s = $('stick'); if (x === undefined) { s.style.display = 'none'; return; } s.style.cssText = `display:block;left:${x - 55}px;top:${y - 55}px`; s.firstElementChild.style.transform = `translate(${m.x * 32}px,${m.y * 32}px)`; };
   const enter = () => { player.active = true; document.body.className = 'play'; w.audio.start(); player.lock(); };
-  $('go').onclick = enter; $('go').disabled = false; $('go').textContent = 'Walk in'; document.body.className = 'ready';
+  $('go').onclick = enter; if (cpu) $('warn').hidden = false; $('go').disabled = false; $('go').textContent = 'Walk in'; document.body.className = 'ready';
   document.addEventListener('pointerlockchange', () => { $('hint').classList.toggle('on', player.active && !document.pointerLockElement && matchMedia('(pointer:fine)').matches); });
 
   // resolution follows the frame rate so weaker GPUs stay smooth
-  let scale = Math.min(devicePixelRatio, low ? 1.1 : 1.5), acc = 0, fr = 0; const fit = () => { renderer.setPixelRatio(1); const W = Math.max(2, Math.round(innerWidth * scale)), H = Math.max(2, Math.round(innerHeight * scale)); renderer.setSize(W, H, false); post.size(W, H); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 78 : 64; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize', fit);
+  let scale = Math.min(devicePixelRatio, cpu ? 0.5 : low ? 1.1 : 1.5), acc = 0, fr = 0; const fit = () => { renderer.setPixelRatio(1); const W = Math.max(2, Math.round(innerWidth * scale)), H = Math.max(2, Math.round(innerHeight * scale)); renderer.setSize(W, H, false); post.size(W, H); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 78 : 64; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize', fit);
   const fwd = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); let ex = null, time = 0, shadowDirty = false;
   const step = (dt) => {
     time += dt; player.update(dt, cam); const ins = player.inside();
@@ -99,11 +112,17 @@ async function boot() {
     const t = TIMES[tod], doorway = Math.max(0, Math.min(1, (player.pos.z + 1.6) / 2.6)), e = Math.abs(player.pos.x) < 4.2 ? lerp(t.exIn, t.exOut, doorway) : t.exOut; ex = ex === null ? e : ex + (e - ex) * (1 - Math.exp(-dt * 1.8)); post.exposure = ex;
     dome.position.copy(cam.position); S.t.value = time;
     if (shadowDirty) { for (const l of casters) if (l.isSpotLight && l.position.z > -4 && l.position.z < 0) l.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
-    if (bake && bakeSome(bake, 2)) { bake = null; capture(zi, low ? 256 : 512); }
+    if (ready && fade < 1) { fade = Math.min(1, fade + dt / 1.5); ambient.value = 1 - fade; grid.intensity = LIT * fade; }
   };
-  w.step = step; w.shot = () => post.render(scene, cam, time); w.renderer = renderer; w.applyTime = applyTime; if (Q.has('debug')) { window.W = w; w.cam = cam; w.post = post; w.setScale = (s) => { scale = s; fit(); }; }
+  w.step = step; w.bakeStep = () => { if (bake) bakeFrame(); return !!bake; }; w.shot = () => post.render(scene, cam, time); w.renderer = renderer; w.applyTime = applyTime; if (Q.has('debug')) { window.W = w; w.cam = cam; w.post = post; w.setScale = (s) => { scale = s; fit(); }; }
   const clock = new THREE.Timer(); let last = 0;
-  const loop = (now) => { requestAnimationFrame(loop); if (w.hold) return; clock.update(now); const raw = clock.getDelta(), dt = Math.min(raw, 0.05); step(dt); post.render(scene, cam, time); if (!bake && document.visibilityState === 'visible') { acc += raw; if (++fr === 45) { const ms = acc / fr * 1000; if (now - last > 1500) { if (ms > 24 && scale > 0.6) { scale = Math.max(0.6, scale * 0.86); fit(); last = now; } else if (ms > 26 && post.ao) post.ao = false; } acc = fr = 0; } } };
+  if (cpu) post.ao = false; let rest = 0;
+  const loop = (now) => {
+    requestAnimationFrame(loop); if (w.hold || now < rest) return; clock.update(now); const raw = clock.getDelta(), t0 = performance.now(); step(Math.min(raw, 0.05)); if (bake) bakeFrame(); post.render(scene, cam, time);
+    if (!player.active) { sync(); rest = performance.now() + Math.min(2500, (performance.now() - t0 > 40 ? 5 : 0) * (performance.now() - t0)); acc = fr = 0; return; } // leave the start screen responsive
+    if (bake || document.visibilityState !== 'visible') return; acc += raw; fr++;
+    if (fr >= 45 || (acc > 1.5 && fr > 2)) { const ms = acc / fr * 1000; acc = fr = 0; if (ms > 25 && now - last > 1000) { last = now; if (scale > 0.4) { scale = Math.max(0.4, scale * Math.max(0.6, Math.sqrt(18 / ms))); fit(); } else post.ao = false; } }
+  };
   if (!w.hold) requestAnimationFrame(loop);
 }
 boot().catch((e) => { console.error(e); $('status').textContent = 'This browser could not start the 3D view: ' + e.message; });

@@ -12,7 +12,7 @@
 .ready #start{background:linear-gradient(0deg,#0b0a0cee 0,#0b0a0c99 38%,#0b0a0c00 72%)}.play #start{display:none}
 h1{margin:0;padding:10px 22px 14px;font-size:clamp(38px,8vw,84px);line-height:1;font-weight:400;color:#a80f16;background:#e0a006;border-bottom:12px solid #a80f16}
 #start p{margin:0;max-width:34em;font-family:system-ui,sans-serif;font-size:16px}
-#load{width:min(420px,80vw);height:6px;background:#fff2;overflow:hidden}#bar{height:100%;width:0;background:#e0a006}.ready #load,.ready #status{display:none}
+#warn{background:#0b0a0ccc;color:#ffcf3a;padding:8px 12px}#load{width:min(420px,80vw);height:6px;background:#fff2;overflow:hidden}#bar{height:100%;width:0;background:#e0a006}.ready #load,.ready #status{display:none}
 #go{font:inherit;font-size:20px;min-height:52px;padding:0 30px;border:0;background:#a80f16;color:#fff3cf;cursor:pointer}#go:disabled{display:none}#go:hover{background:#c8141c}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .keys{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:system-ui,sans-serif;font-size:14px;color:#fff3cfcc}@media(pointer:coarse){.mouse{display:none!important}}@media(pointer:fine){.touch{display:none!important}}.keys b{color:#ffcf3a}
 .hud{display:none}.play .hud{display:block}.clean .hud{display:none!important}
@@ -31,7 +31,7 @@ h1{margin:0;padding:10px 22px 14px;font-size:clamp(38px,8vw,84px);line-height:1;
 <div id="dot" class="hud"></div><div id="prompt" class="hud"><b>E</b><span id="ptext"></span></div>
 <div id="btns" class="hud"><button id="bt">Time of day</button><button id="bm">Sound</button></div><button id="bu" class="hud">Use</button>
 <div id="hint" class="hud">Drag to look around, or click to capture the mouse</div><div id="toast" class="hud"></div><div id="stick"><i></i></div>
-<div id="start"><h1>Bodega Sim</h1><p>A corner store in Brooklyn, open 24 hours. Go in, look around, try not to wake the cat.</p><div id="load"><div id="bar"></div></div><div id="status">Loading</div><button id="go" disabled>Loading</button>
+<div id="start"><h1>Bodega Sim</h1><p>A corner store in Brooklyn, open 24 hours. Go in, look around, try not to wake the cat.</p><div id="load"><div id="bar"></div></div><div id="status">Loading</div><p id="warn" hidden>Your browser is not using your graphics card, so this will be slow. Turn on graphics acceleration in the browser settings, then restart the browser.</p><button id="go" disabled>Loading</button>
 <div class="keys mouse"><span><b>WASD</b> walk</span><span><b>Mouse</b> look</span><span><b>Shift</b> hurry</span><span><b>E</b> use</span><span><b>T</b> time of day</span><span><b>M</b> sound</span><span><b>H</b> hide interface</span></div><div class="keys touch"><span><b>Left side</b> walk</span><span><b>Right side</b> look</span><span><b>Tap</b> use</span></div></div>
 <script type="module" src="/src/main.js"></script>
 </body>

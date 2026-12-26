@@ -57,16 +57,18 @@ export const zones = {
 export const wetness = { value: 1 };
 const NOISE = /* glsl */`
 varying vec3 vWP;
-uniform vec3 uBoxMin, uBoxMax, uBoxPos; uniform float uWet;
+uniform vec3 uBoxMin, uBoxMax, uBoxPos; uniform float uWet, uAmb; uniform vec3 uSurf;
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y); }
 float fb(vec2 p){ return vn(p)*.5+vn(p*2.03+7.1)*.27+vn(p*4.1+3.7)*.15+vn(p*8.3)*.08; }
 float gGrime, gPud;
 `;
+export const ambient = { value: 1 }; // stand-in for bounced light until the probe grid is baked
+/* All surfaces share one shader and differ only by uniforms: compiling a variant per material can freeze a page for minutes. */
 export function extend(mat, zone, { grime = 0, wet = 0, foot = 0 } = {}) {
-  const Z = zones[zone]; Z.mats.push(mat); mat.userData.zone = zone;
+  const Z = zones[zone], own = { value: new THREE.Vector3(grime, foot, wet) }; Z.mats.push(mat); mat.userData.zone = zone;
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uBoxMin: Z.min, uBoxMax: Z.max, uBoxPos: Z.pos, uWet: wetness });
+    Object.assign(s.uniforms, { uBoxMin: Z.min, uBoxMax: Z.max, uBoxPos: Z.pos, uWet: wetness, uAmb: ambient, uSurf: own });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         { vec4 wp_=vec4(transformed,1.);
@@ -79,24 +81,24 @@ export function extend(mat, zone, { grime = 0, wet = 0, foot = 0 } = {}) {
         float d_=min(min(m_.x,m_.y),m_.z);
         if(d_>0.) reflectVec=normalize(mix(vWP+reflectVec*d_-uBoxPos, reflectVec, roughness*roughness)); }
       vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec`);
-    // Indoors, diffuse bounce light comes from the probe grid instead of the reflection map.
-    if (zone === 'in') env = env.replace('return PI * envMapColor.rgb * envMapIntensity;', 'return vec3(0.);');
-    let f = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE).replace('#include <envmap_physical_pars_fragment>', env);
-    if (grime) f = f.replace('#include <map_fragment>', `#include <map_fragment>
-      { vec2 g_=abs(normalize(cross(dFdx(vWP),dFdy(vWP)))).y>.6?vWP.xz:vec2(vWP.x+vWP.z,vWP.y);
+    // Indoors, diffuse bounce light comes from the probe grid once it is ready.
+    if (zone === 'in') env = env.replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI * envMapColor.rgb * envMapIntensity * uAmb;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE).replace('#include <envmap_physical_pars_fragment>', env)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      gGrime=.45; gPud=0.;
+      { vec3 c_=cross(dFdx(vWP),dFdy(vWP)); if(uSurf.x>0.){
+        vec2 g_=abs(c_.y)>.6*length(c_)?vWP.xz:vec2(vWP.x+vWP.z,vWP.y);
         gGrime=fb(g_*.9)*.65+fb(g_*vec2(3.1,1.3)+11.)*.35;
-        float k_=1.-${grime.toFixed(2)}*smoothstep(.35,.8,gGrime);
-        ${foot ? `k_*=1.-${foot.toFixed(2)}*(1.-smoothstep(0.,.55+gGrime*.6,vWP.y));` : ''}
-        diffuseColor.rgb*=mix(vec3(k_),vec3(1.),.0)*vec3(1.,mix(.96,1.,k_),mix(.88,1.,k_)); }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(.82+gGrime*.4),.04,1.);`);
-    if (wet) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      gPud=smoothstep(.50,.60,fb(vWP.xz*vec2(.33,.5)+2.3))*uWet*${wet.toFixed(2)};
-      float damp_=uWet*${wet.toFixed(2)}*.65;
-      diffuseColor.rgb*=mix(1.,.45,max(gPud,damp_)); roughnessFactor=mix(mix(roughnessFactor,.36,damp_),.03,gPud);`)
-      .replace('#include <normal_fragment_maps>', `vec3 flat_=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,flat_,gPud*.985));`);
-    s.fragmentShader = f;
+        float k_=1.-uSurf.x*smoothstep(.35,.8,gGrime);
+        k_*=1.-uSurf.y*(1.-smoothstep(0.,.55+gGrime*.6,vWP.y));
+        diffuseColor.rgb*=k_*vec3(1.,mix(.96,1.,k_),mix(.88,1.,k_)); } }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor=clamp(roughnessFactor*(.82+gGrime*.4),.03,1.);
+      float wet_=uWet*uSurf.z; if(wet_>0.){ gPud=smoothstep(.50,.60,fb(vWP.xz*vec2(.33,.5)+2.3))*wet_; float damp_=wet_*.65;
+        diffuseColor.rgb*=mix(1.,.45,max(gPud,damp_)); roughnessFactor=mix(mix(roughnessFactor,.36,damp_),.03,gPud); }`)
+      .replace('#include <normal_fragment_maps>', 'vec3 flat_=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,flat_,gPud*.985));');
   };
-  mat.customProgramCacheKey = () => `${zone}|${grime}|${wet}|${foot}`;
+  mat.customProgramCacheKey = () => zone;
   return mat;
 }
 /** Every material belongs to a zone ("in" the store or "out" on the street) that decides its reflections. */
