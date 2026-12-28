@@ -128,13 +128,13 @@ export function buildMaterials() {
   const speck = new Float32Array(4096).map(() => r());
   const hash = (a, b) => speck[((a * 73 + b * 179) % 4096 + 4096) % 4096];
 
-  // 12" vinyl composition tile, worn at the seams
+  // plain white 12" vinyl tile, a little worn at the seams
   const floor = scaled(pbr(1024, 5, (u, v, o) => {
     const X = u * 8, Y = v * 8, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, e = Math.min(fx, fy, 1 - fx, 1 - fy);
-    const dark = (i + j) & 1, t = hash(i, j) * 0.08 - 0.04, sp = f64(u, v), streak = f32(u * 0.25 + hash(i, j + 9), v) - 0.5;
+    const t = hash(i, j) * 0.04 - 0.02, sp = f64(u, v), streak = f32(u * 0.25 + hash(i, j + 9), v) - 0.5;
     const seam = 1 - smooth(0.004, 0.018, e), wear = smooth(0.42, 0.7, f8(u, v)), scuff = smooth(0.66, 0.74, f32(u, v * 0.25)) * 0.12;
-    let c = dark ? [0.47, 0.16, 0.12] : [0.80, 0.765, 0.68];
-    const k = (1 + t + (sp - 0.5) * 0.3 + streak * 0.16) * (1 - wear * 0.13 - scuff) * (1 - seam * 0.62);
+    const c = [0.9, 0.9, 0.885];
+    const k = (1 + t + (sp - 0.5) * 0.08 + streak * 0.05) * (1 - wear * 0.05 - scuff * 0.4) * (1 - seam * 0.3);
     o[0] = c[0] * k; o[1] = c[1] * k; o[2] = c[2] * k;
     o[3] = -seam * 0.5 + f4(u, v) * 0.35 + hash(i, j) * 0.05; o[4] = 0.2 + wear * 0.26 + scuff * 1.5 + seam * 0.4 + sp * 0.06;
   }), 2.44);
@@ -199,7 +199,7 @@ export function buildMaterials() {
 
   const M = { sets: { plaster, brickRed, brickTan, stone, fabric, plastic } };
   // inside
-  M.floor = mat('in', { ...floor, normal: 0.5 }, { grime: 0.42 });
+  M.floor = mat('in', { ...floor, normal: 0.5 }, { grime: 0.18 });
   M.ceil = mat('in', { ...ceil, normal: 0.8 }, { grime: 0.12 });
   M.wall = mat('in', { ...plaster, normal: 0.4 }, { grime: 0.2, foot: 0.3 });
   M.subway = mat('in', { ...subway, normal: 0.7 }, { grime: 0.2 });
