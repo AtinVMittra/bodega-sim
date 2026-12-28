@@ -15,6 +15,7 @@ npm run bots         # bots play 16 days to check the balance
 - `data.js`: fixtures, customers, what they say, upgrades, goals. Balance lives here.
 - `sim.js`: the rules, with no graphics: floor space, walking routes, the line, moods, the daily report.
 - `main.js`, `style.css`: drawing, building and menus. Plain 2D canvas, no WebGL.
+  One panel holds every menu (`VIEWS` in `main.js`); the store is never covered. Colors, corners and type are the variables at the top of `style.css`, light and dark.
 - `assets/`: pictures of every fixture, customer and room.
 
 ## The pictures (`tools/sprites`)

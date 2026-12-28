@@ -5,30 +5,19 @@
 <title>Bodega Sim</title>
 <meta name="claude:search" content="A tycoon game where you design your own Brooklyn bodega. Buy and place coolers, shelves, a deli and a cat on an isometric shop floor, set prices, open for the day, and watch customers shop, line up, comment or walk out. Spend the profit on a bigger store. In the spirit of theme-park builders, with realistic pre-rendered fixtures.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="./src/game/style.css">
 </head>
 <body class="load">
 <canvas id="c" aria-label="Your bodega, seen from above"></canvas>
-<header>
-  <button id="name" title="Rename your store">Lucky Star</button>
-  <div class="stat"><span id="when">Day 1</span></div>
-  <div class="stat stars" id="stars" role="img" aria-label="Rating"></div>
-  <div class="stat cash" id="cash">$0</div>
-  <button id="snd" class="ico" aria-label="Sound">Sound on</button>
-</header>
-<section id="tool" hidden></section>
-<footer>
-  <div id="build">
-    <div id="row"><nav id="tabs"></nav><button id="open" class="go">Open store</button></div>
-    <div id="cards"></div>
-  </div>
-  <div id="live" hidden>
-    <ol id="feed" aria-live="polite"></ol>
-    <div id="tally"></div>
-    <div id="speed"></div>
-  </div>
-</footer>
-<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<aside id="panel" aria-label="Store">
+  <header id="hud">
+    <button id="name" title="Name and settings"><span></span></button>
+    <div id="cash"></div>
+    <div id="rate"><span class="stars" id="stars" role="img"></span><span id="when"></span></div>
+  </header>
+  <main id="view"></main>
+</aside>
 <div id="toast" role="status"></div>
 <p id="boot">Stocking the shelves</p>
 <script>addEventListener('error',function(e){if(document.body.className==='load')document.getElementById('boot').textContent='Could not start: '+(e.message||'unknown error')})</script>
